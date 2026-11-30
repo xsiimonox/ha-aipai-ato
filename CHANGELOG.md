@@ -3,6 +3,10 @@
 Versionsschema: MAJOR.MINOR.PATCH. Neue Funktionen erhöhen MINOR,
 Fehlerkorrekturen PATCH; inkompatible Änderungen erhöhen MAJOR.
 
+## Unreleased
+
+- Broker-Zugang, Topics und MQTT-Client kommen aus dem gemeinsamen Modul `doseen_mqtt.py` (identisch mit AiPai Studio). Verhalten unverändert.
+
 ## 0.3.1
 
 - Gemeinsame Aquarium-Designsprache 0.2.0 in der Seitenleiste „Nachfüllanlage“; hell und dunkel passend zum Home-Assistant-Theme.
