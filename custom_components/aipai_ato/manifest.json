@@ -1,6 +1,9 @@
 {
   "domain": "aipai_ato",
   "name": "AIPAI Smart ATO",
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@xsiimonox"
   ],
@@ -27,5 +30,5 @@
   "requirements": [
     "paho-mqtt>=1.6.1"
   ],
-  "version": "0.3.1"
+  "version": "0.3.2"
 }

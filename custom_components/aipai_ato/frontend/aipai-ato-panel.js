@@ -266,7 +266,7 @@ class AipaiAtoPanel extends HTMLElement {
           <span class="seg" id="trange"><button data-h="24" class="on">24 h</button><button data-h="168">7 Tage</button><button data-h="720">30 Tage</button></span></h2>
         <div class="tstats" id="tstats"></div>
         <svg id="tchart" width="100%" height="220" viewBox="0 0 760 220" preserveAspectRatio="none"></svg>
-        <div class="row"><span class="muted">Ein Messwert alle 5 Minuten, 30 Tage gespeichert.</span>
+        <div class="row"><span class="muted">Ein Messwert alle 5 Minuten, 30 Tage gespeichert; ältere Zeiten aus der HA-Historie.</span>
           <button id="tcsv" class="flat"><ha-icon icon="mdi:download"></ha-icon> CSV</button></div>
       </div>
 
@@ -412,7 +412,12 @@ class AipaiAtoPanel extends HTMLElement {
         { type: "aipai_ato/temperature", serial: this.dev.serial, hours: this._hours || 24 });
       this._temps = r.samples;
       this._tstats = r.stats;
-    } catch (e) { this._temps = []; this._tstats = {}; }
+      this._tsrc = r.from_recorder || 0;
+      this._terror = null;
+    } catch (e) {
+      this._temps = []; this._tstats = {}; this._tsrc = 0;
+      this._terror = String((e && e.message) || e);
+    }
     this._renderTemps();
   }
 
@@ -421,10 +426,16 @@ class AipaiAtoPanel extends HTMLElement {
     const st = this._tstats || {};
     const f = (v) => (v == null ? "–" : v.toFixed(1) + " °C");
     this.$("tstats").innerHTML = `<span>Min <b>${f(st.min)}</b></span><span>Max <b>${f(st.max)}</b></span>` +
-      `<span>Ø <b>${f(st.avg)}</b></span><span class="muted">${(this._temps || []).length} Messwerte</span>`;
+      `<span>Ø <b>${f(st.avg)}</b></span><span class="muted">${(this._temps || []).length} Messwerte` +
+      `${this._tsrc ? ` (davon ${this._tsrc} aus der HA-Historie)` : ""}</span>`;
     const pts = this._temps || [];
-    if (pts.length < 2) {
-      svg.innerHTML = `<text x="380" y="110" text-anchor="middle" style="font-size:14px">Noch zu wenige Messwerte – die Aufzeichnung läuft.</text>`;
+    if (this._terror || pts.length < 2) {
+      const text = this._terror
+        ? `Temperaturverlauf konnte nicht geladen werden: ${escapeHtml(this._terror)}`
+        : pts.length
+          ? "Erst ein Messwert in diesem Zeitraum – alle 5 Minuten kommt einer dazu."
+          : "Keine Temperaturwerte in diesem Zeitraum. Liefert das Gerät eine Temperatur?";
+      svg.innerHTML = `<text x="380" y="110" text-anchor="middle" style="font-size:14px">${text}</text>`;
       return;
     }
     const W = 760, H = 220, L = 34, R = 6, T = 10, B = 22;

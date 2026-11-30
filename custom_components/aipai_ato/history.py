@@ -69,6 +69,28 @@ class EventLog:
         await self._store.async_save({"entries": list(self.entries)})
 
 
+def sample_stats(samples: list[list[float]]) -> dict[str, float | None]:
+    """Min / max / mean of ``[epoch, value]`` samples."""
+    values = [s[1] for s in samples]
+    if not values:
+        return {"min": None, "max": None, "avg": None}
+    return {
+        "min": min(values),
+        "max": max(values),
+        "avg": round(sum(values) / len(values), 2),
+    }
+
+
+def downsample(points: list[tuple[float, float]], interval: float = TEMP_INTERVAL) -> list[list[float]]:
+    """Keep at most one point per ``interval`` (the first one), sorted by time."""
+    out: list[list[float]] = []
+    for ts, value in sorted(points):
+        if out and ts - out[-1][0] < interval:
+            continue
+        out.append([int(ts), round(float(value), 2)])
+    return out
+
+
 class TemperatureHistory:
     """Temperature samples [epoch_seconds, °C], one per TEMP_INTERVAL, 30 days."""
 
@@ -105,14 +127,7 @@ class TemperatureHistory:
         return [s for s in self.samples if s[0] >= cutoff]
 
     def stats(self, hours: float = 24, now: float | None = None) -> dict[str, float | None]:
-        values = [s[1] for s in self.since(hours, now)]
-        if not values:
-            return {"min": None, "max": None, "avg": None}
-        return {
-            "min": min(values),
-            "max": max(values),
-            "avg": round(sum(values) / len(values), 2),
-        }
+        return sample_stats(self.since(hours, now))
 
     async def async_flush(self) -> None:
         await self._store.async_save({"samples": self.samples})
