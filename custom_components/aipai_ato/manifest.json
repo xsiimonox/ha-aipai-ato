@@ -1,16 +1,31 @@
 {
   "domain": "aipai_ato",
   "name": "AIPAI Smart ATO",
-  "codeowners": ["@xsiimonox"],
+  "codeowners": [
+    "@xsiimonox"
+  ],
   "config_flow": true,
-  "dependencies": ["http", "frontend", "panel_custom", "websocket_api", "network"],
+  "dependencies": [
+    "http",
+    "frontend",
+    "panel_custom",
+    "websocket_api",
+    "network"
+  ],
   "dhcp": [
-    {"hostname": "esp-*", "macaddress": "8C4F00*"},
-    {"hostname": "esp-*"}
+    {
+      "hostname": "esp-*",
+      "macaddress": "8C4F00*"
+    },
+    {
+      "hostname": "esp-*"
+    }
   ],
   "documentation": "https://github.com/xsiimonox/ha-aipai-ato",
-  "issue_tracker": "https://github.com/xsiimonox/ha-aipai-ato/issues",
   "iot_class": "cloud_push",
-  "requirements": ["paho-mqtt>=1.6.1"],
+  "issue_tracker": "https://github.com/xsiimonox/ha-aipai-ato/issues",
+  "requirements": [
+    "paho-mqtt>=1.6.1"
+  ],
   "version": "0.2.0"
 }
