@@ -1,0 +1,33 @@
+name: Fehler melden
+description: Einrichtungs-, Verbindungs- oder Steuerungsfehler melden.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Bitte keine Passwörter, Tokens, E-Mail-Adressen oder Seriennummern posten. Die HA-Diagnosedatei vor dem Hochladen prüfen.
+  - type: input
+    id: versions
+    attributes:
+      label: Versionen
+      description: Home Assistant Core und Version dieser Integration
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Gerät
+      description: Genaues Modell und, wenn bekannt, Firmware
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Fehler und Schritte zur Wiederholung
+      description: Was hast du erwartet, und was ist tatsächlich passiert?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Bereinigter Protokollausschnitt
+      render: text
