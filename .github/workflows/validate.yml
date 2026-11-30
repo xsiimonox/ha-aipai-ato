@@ -19,6 +19,15 @@ jobs:
           category: integration
           ignore: brands
 
+  design:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python3 tools/validate_design.py
+
   tests:
     runs-on: ubuntu-latest
     steps:
