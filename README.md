@@ -181,3 +181,7 @@ AIPAI_LIVE=1 AIPAI_HOST=<ip> pytest tests/test_live.py -s   # nur lesender Test 
 ```
 
 Dieses Projekt steht in keiner Verbindung zu AIPAI oder DOSEEN.
+
+## Gestaltung
+
+Die Seitenleiste nutzt die gemeinsame **Aquarium-Designsprache 0.2.0** (wie AiPai Studio, Vectra Studio, Jebao Studio, Sicce Studio und CaperPlus): türkiser Akzent, helle und dunkle Darstellung passend zum Home-Assistant-Theme und mindestens 44 Pixel hohe Bedienelemente. Die Designquellen liegen in `design/`; `python3 tools/validate_design.py` prüft, dass die eingebettete Panelquelle damit übereinstimmt.

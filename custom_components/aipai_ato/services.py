@@ -18,7 +18,7 @@ from .const import DOMAIN
 PANEL_URL = "aipai-ato"
 STATIC_URL = "/aipai_ato_static"
 PANEL_JS = "aipai-ato-panel.js"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 ATTR_SERIAL = "serial"
 
