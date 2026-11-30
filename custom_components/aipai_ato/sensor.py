@@ -37,6 +37,9 @@ SENSORS: tuple[AipaiSensorDescription, ...] = (
         attrs=lambda d: {
             "raw": d.get("temperature_raw"),
             "offset": d.get("temperature_offset"),
+            "min_24h": d.get("temp_min_24h"),
+            "max_24h": d.get("temp_max_24h"),
+            "avg_24h": d.get("temp_avg_24h"),
         },
     ),
     AipaiSensorDescription(

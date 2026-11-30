@@ -18,7 +18,7 @@ from .const import DOMAIN
 PANEL_URL = "aipai-ato"
 STATIC_URL = "/aipai_ato_static"
 PANEL_JS = "aipai-ato-panel.js"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 ATTR_SERIAL = "serial"
 
@@ -61,6 +61,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             r.set_capacity(call.data["capacity_l"])
         if call.data.get("refill"):
             r.refill()
+            c.log.add("info", "reservoir", "Behälter als aufgefüllt markiert")
         if "content_l" in call.data:
             r.set_remaining(call.data["content_l"])
         if "flow_ml_s" in call.data:
@@ -86,6 +87,12 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             vol.Optional("refill"): cv.boolean,
         }),
     )
+    async def clear_log(call: ServiceCall) -> None:
+        c = _get(hass, call)
+        c.log.clear()
+        c.log.add("info", "log_cleared", "Protokoll geleert")
+
+    hass.services.async_register(DOMAIN, "clear_log", clear_log, vol.Schema(base))
     hass.services.async_register(
         DOMAIN, "pump_run", pump_run,
         vol.Schema({**base, vol.Required("seconds"): vol.All(vol.Coerce(float), vol.Range(min=1, max=600))}),
@@ -116,11 +123,66 @@ def ws_devices(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
     connection.send_result(msg["id"], result)
 
 
+def _by_serial(hass: HomeAssistant, serial: str):
+    coords = _coordinators(hass)
+    return coords.get(serial)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "aipai_ato/log", vol.Required("serial"): str,
+     vol.Optional("limit", default=500): int}
+)
+@callback
+def ws_log(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    c = _by_serial(hass, msg["serial"])
+    if c is None:
+        connection.send_error(msg["id"], "not_found", "Unknown serial")
+        return
+    connection.send_result(msg["id"], list(c.log.entries)[-msg["limit"]:])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "aipai_ato/log/subscribe", vol.Required("serial"): str}
+)
+@callback
+def ws_log_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    c = _by_serial(hass, msg["serial"])
+    if c is None:
+        connection.send_error(msg["id"], "not_found", "Unknown serial")
+        return
+
+    @callback
+    def forward(entry: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], entry))
+
+    connection.subscriptions[msg["id"]] = c.log.subscribe(forward)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "aipai_ato/temperature", vol.Required("serial"): str,
+     vol.Optional("hours", default=24): vol.All(vol.Coerce(float), vol.Range(min=1, max=24 * 30))}
+)
+@callback
+def ws_temperature(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    c = _by_serial(hass, msg["serial"])
+    if c is None:
+        connection.send_error(msg["id"], "not_found", "Unknown serial")
+        return
+    connection.send_result(msg["id"], {
+        "samples": c.temps.since(msg["hours"]),
+        "stats": c.temps.stats(msg["hours"]),
+    })
+
+
 # ---------------------------------------------------------------------- panel
 async def async_setup_panel(hass: HomeAssistant) -> None:
     if not hass.data.get(f"{DOMAIN}_static"):
         hass.data[f"{DOMAIN}_static"] = True
         websocket_api.async_register_command(hass, ws_devices)
+        websocket_api.async_register_command(hass, ws_log)
+        websocket_api.async_register_command(hass, ws_log_subscribe)
+        websocket_api.async_register_command(hass, ws_temperature)
         path = Path(__file__).parent / "frontend"
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(path), cache_headers=False)]

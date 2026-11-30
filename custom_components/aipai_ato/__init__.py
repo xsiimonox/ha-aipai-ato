@@ -50,6 +50,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AipaiConfigEntry) -> boo
     coordinator = AipaiAtoCoordinator(
         hass,
         serial=conf[CONF_SERIAL],
+        client_suffix=entry.entry_id[-8:],
         broker=conf.get(CONF_BROKER, DEFAULT_BROKER),
         port=int(conf.get(CONF_BROKER_PORT, DEFAULT_BROKER_PORT)),
         username=conf.get(CONF_BROKER_USER, DEFAULT_BROKER_USER),

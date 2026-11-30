@@ -14,9 +14,13 @@ def mocked_device(payload, sent: list):
         sent.append(p)
 
     async def start(self):
-        await self.reservoir.async_load()
+        await self.async_load_storage()
 
-    with patch(P + "async_start", start), patch(P + "async_stop", AsyncMock()), \
+    async def stop(self):
+        await self.log.async_flush()
+        await self.temps.async_flush()
+
+    with patch(P + "async_start", start), patch(P + "async_stop", stop), \
          patch(P + "_async_update_data", AsyncMock(return_value=parse_read_log(payload))), \
          patch(P + "async_command", cmd), \
          patch("custom_components.aipai_ato.coordinator.asyncio.sleep", AsyncMock()):

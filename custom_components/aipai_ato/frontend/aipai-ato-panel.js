@@ -68,6 +68,24 @@ const STYLE = `
   .steps span { flex:1; height:4px; border-radius:2px; background:var(--divider-color, #ddd); }
   .steps span.on { background:var(--primary-color); }
   .empty { padding:48px; text-align:center; color:var(--secondary-text-color); }
+  .seg { display:inline-flex; border:1px solid var(--divider-color, #ccc); border-radius:8px; overflow:hidden; }
+  .seg button { border-radius:0; background:transparent; color:var(--primary-text-color); padding:6px 12px; }
+  .seg button.on { background:var(--primary-color); color:var(--text-primary-color, #fff); }
+  .tline { fill:none; stroke:var(--primary-color); stroke-width:2; vector-effect:non-scaling-stroke; }
+  .tarea { fill:var(--primary-color); opacity:.12; }
+  .grid { stroke:var(--divider-color, #ddd); stroke-width:1; vector-effect:non-scaling-stroke; }
+  .logbox { max-height:360px; overflow:auto; border:1px solid var(--divider-color, #ddd); border-radius:8px; }
+  .logrow { display:grid; grid-template-columns:150px 22px 1fr; gap:8px; padding:6px 10px; font-size:13px;
+            border-bottom:1px solid var(--divider-color, #eee); align-items:start; }
+  .logrow:last-child { border-bottom:none; }
+  .logrow .t { color:var(--secondary-text-color); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .logrow ha-icon { --mdc-icon-size:18px; }
+  .lv-info ha-icon { color:var(--info-color, #039be5); }
+  .lv-warning ha-icon { color:var(--warning-color, #ef6c00); }
+  .lv-error ha-icon { color:var(--error-color, #db4437); }
+  .lv-error { background:rgba(219,68,55,.06); }
+  .tstats { display:flex; gap:18px; flex-wrap:wrap; font-size:14px; }
+  .tstats b { font-weight:500; }
 `;
 
 class AipaiAtoPanel extends HTMLElement {
@@ -131,7 +149,7 @@ class AipaiAtoPanel extends HTMLElement {
     if (this._devices.length > 1) {
       this.$("devsel").innerHTML = `<select id="dev">${this._devices
         .map((d, i) => `<option value="${i}">${d.title}</option>`).join("")}</select>`;
-      this.$("dev").onchange = (e) => { this._idx = +e.target.value; this._update(); };
+      this.$("dev").onchange = (e) => { this._idx = +e.target.value; this._update(); this._loadLog(); this._loadTemps(); };
     }
     content.innerHTML = `
     <div class="wrap">
@@ -184,6 +202,7 @@ class AipaiAtoPanel extends HTMLElement {
           <button id="pumpoff" class="danger"><ha-icon icon="mdi:stop"></ha-icon> Stopp</button>
           <button id="resume" class="flat"><ha-icon icon="mdi:restart"></ha-icon> Fortsetzen</button>
           <button id="synctime" class="flat"><ha-icon icon="mdi:clock-check-outline"></ha-icon> Uhrzeit</button>
+          <button id="settz" class="flat"><ha-icon icon="mdi:earth"></ha-icon> Zeitzone</button>
         </div>
         <div class="note" id="pumpnote"></div>
       </div>
@@ -218,6 +237,26 @@ class AipaiAtoPanel extends HTMLElement {
         <svg id="chart" width="100%" height="180" viewBox="0 0 760 180" preserveAspectRatio="none"></svg>
         <div class="row"><span class="muted" id="guardinfo"></span><button id="guardreset" class="flat">Wächter zurücksetzen</button></div>
       </div>
+
+      <div class="card wide">
+        <h2><ha-icon icon="mdi:thermometer-lines"></ha-icon>Temperaturverlauf
+          <span style="flex:1"></span>
+          <span class="seg" id="trange"><button data-h="24" class="on">24 h</button><button data-h="168">7 Tage</button><button data-h="720">30 Tage</button></span></h2>
+        <div class="tstats" id="tstats"></div>
+        <svg id="tchart" width="100%" height="220" viewBox="0 0 760 220" preserveAspectRatio="none"></svg>
+        <div class="row"><span class="muted">Ein Messwert alle 5 Minuten, 30 Tage gespeichert.</span>
+          <button id="tcsv" class="flat"><ha-icon icon="mdi:download"></ha-icon> CSV</button></div>
+      </div>
+
+      <div class="card wide">
+        <h2><ha-icon icon="mdi:clipboard-text-clock-outline"></ha-icon>Protokoll
+          <span style="flex:1"></span>
+          <span class="seg" id="lfilter"><button data-l="all" class="on">Alle</button><button data-l="warning">Warnungen</button><button data-l="error">Fehler</button></span></h2>
+        <div class="logbox" id="logbox"></div>
+        <div class="btns"><button id="logdl" class="flat"><ha-icon icon="mdi:download"></ha-icon> Als Text herunterladen</button>
+          <button id="logclear" class="flat">Protokoll leeren</button></div>
+        <div class="muted">Für eine Fehlermeldung zusätzlich: Einstellungen → Geräte → AIPAI Smart ATO → ⋮ → Diagnose herunterladen.</div>
+      </div>
     </div>`;
 
     // ---- events
@@ -234,6 +273,9 @@ class AipaiAtoPanel extends HTMLElement {
     this.$("pumpoff").onclick = () => this.call("switch", "turn_off", { entity_id: this.eid("pump") });
     this.$("resume").onclick = () => this.press("resume");
     this.$("synctime").onclick = () => this.press("sync_time");
+    this.$("settz").onclick = () => {
+      if (confirm("Zeitzone und Uhrzeit von Home Assistant auf das Gerät übertragen?")) this.press("set_timezone");
+    };
     this.$("calstart").onclick = () => {
       if (confirm(`Pumpe läuft jetzt ${this.dev.calibration_seconds} Sekunden. Schlauch im Messbecher?`)) {
         this._calStarted = Date.now();
@@ -250,12 +292,151 @@ class AipaiAtoPanel extends HTMLElement {
       this.$("calml").value = "";
     };
     this.$("guardreset").onclick = () => this.press("reset_guard");
+    this._hours = 24;
+    this._filter = "all";
+    this.shadowRoot.querySelectorAll("#trange button").forEach((b) => b.onclick = () => {
+      this._hours = +b.dataset.h;
+      this.shadowRoot.querySelectorAll("#trange button").forEach((x) => x.classList.toggle("on", x === b));
+      this._loadTemps();
+    });
+    this.shadowRoot.querySelectorAll("#lfilter button").forEach((b) => b.onclick = () => {
+      this._filter = b.dataset.l;
+      this.shadowRoot.querySelectorAll("#lfilter button").forEach((x) => x.classList.toggle("on", x === b));
+      this._renderLog();
+    });
+    this.$("tcsv").onclick = () => this._download(
+      `temperatur-${this.dev.serial}.csv`,
+      "zeit;temperatur_c\n" + (this._temps || []).map(([t, v]) =>
+        `${new Date(t * 1000).toISOString()};${String(v).replace(".", ",")}`).join("\n"));
+    this.$("logdl").onclick = () => this._download(
+      `protokoll-${this.dev.serial}.txt`,
+      (this._log || []).map((e) => `${e.ts}\t${e.level}\t${e.code}\t${e.message}` +
+        (e.data ? "\t" + JSON.stringify(e.data) : "")).join("\n"));
+    this.$("logclear").onclick = () => {
+      if (confirm("Protokoll wirklich leeren?")) this.call("aipai_ato", "clear_log", { serial: this.dev.serial });
+    };
     this._built = true;
+    this._loadLog();
+    this._loadTemps();
+    clearInterval(this._ttimer);
+    this._ttimer = setInterval(() => this._loadTemps(), 5 * 60 * 1000);
     clearInterval(this._timer);
     this._timer = setInterval(() => this._tick(), 500);
   }
 
-  disconnectedCallback() { clearInterval(this._timer); }
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    clearInterval(this._ttimer);
+    if (this._unsubLog) { this._unsubLog.then((u) => u()).catch(() => {}); this._unsubLog = null; }
+  }
+
+  connectedCallback() {
+    // panel re-opened: reload data and re-subscribe
+    if (this._built && this.dev) { this._loadLog(); this._loadTemps();
+      clearInterval(this._ttimer); this._ttimer = setInterval(() => this._loadTemps(), 5 * 60 * 1000); }
+  }
+
+  _download(name, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  // -------------------------------------------------------------- event log
+  async _loadLog() {
+    if (!this.dev) return;
+    const serial = this.dev.serial;
+    if (this._unsubLog) { (await this._unsubLog)(); this._unsubLog = null; }
+    try {
+      this._log = await this._hass.connection.sendMessagePromise({ type: "aipai_ato/log", serial });
+    } catch (e) { this._log = []; }
+    this._renderLog();
+    this._unsubLog = this._hass.connection.subscribeMessage((entry) => {
+      if (entry.code === "log_cleared") this._log = [];
+      this._log.push(entry);
+      if (this._log.length > 1000) this._log.shift();
+      this._renderLog();
+    }, { type: "aipai_ato/log/subscribe", serial });
+  }
+
+  _renderLog() {
+    const box = this.$("logbox");
+    if (!box) return;
+    const icon = { info: "mdi:information-outline", warning: "mdi:alert-outline", error: "mdi:alert-circle-outline" };
+    const rank = { info: 0, warning: 1, error: 2 };
+    const min = this._filter === "all" ? 0 : rank[this._filter];
+    const rows = (this._log || []).filter((e) => rank[e.level] >= min).slice(-300).reverse();
+    const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    box.innerHTML = rows.length ? rows.map((e) => {
+      const d = new Date(e.ts);
+      const t = d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " +
+        d.toLocaleTimeString("de-DE");
+      return `<div class="logrow lv-${e.level}"><span class="t">${t}</span><ha-icon icon="${icon[e.level]}"></ha-icon><span>${esc(e.message)}</span></div>`;
+    }).join("") : `<div class="empty" style="padding:24px">Keine Einträge</div>`;
+  }
+
+  // ------------------------------------------------------------ temperature
+  async _loadTemps() {
+    if (!this.dev || !this.$("tchart")) return;
+    try {
+      const r = await this._hass.connection.sendMessagePromise(
+        { type: "aipai_ato/temperature", serial: this.dev.serial, hours: this._hours || 24 });
+      this._temps = r.samples;
+      this._tstats = r.stats;
+    } catch (e) { this._temps = []; this._tstats = {}; }
+    this._renderTemps();
+  }
+
+  _renderTemps() {
+    const svg = this.$("tchart");
+    const st = this._tstats || {};
+    const f = (v) => (v == null ? "–" : v.toFixed(1) + " °C");
+    this.$("tstats").innerHTML = `<span>Min <b>${f(st.min)}</b></span><span>Max <b>${f(st.max)}</b></span>` +
+      `<span>Ø <b>${f(st.avg)}</b></span><span class="muted">${(this._temps || []).length} Messwerte</span>`;
+    const pts = this._temps || [];
+    if (pts.length < 2) {
+      svg.innerHTML = `<text x="380" y="110" text-anchor="middle" style="font-size:14px">Noch zu wenige Messwerte – die Aufzeichnung läuft.</text>`;
+      return;
+    }
+    const W = 760, H = 220, L = 34, R = 6, T = 10, B = 22;
+    const now = Date.now() / 1000, t0 = now - this._hours * 3600;
+    let lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1]));
+    if (hi - lo < 1) { lo -= 0.5; hi += 0.5; }
+    lo = Math.floor(lo * 2) / 2; hi = Math.ceil(hi * 2) / 2;
+    const x = (t) => L + ((t - t0) / (now - t0)) * (W - L - R);
+    const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    let out = "";
+    const steps = 4;
+    for (let i = 0; i <= steps; i++) {
+      const v = lo + ((hi - lo) * i) / steps;
+      out += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>` +
+        `<text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${v.toFixed(1)}</text>`;
+    }
+    const ticks = this._hours <= 24 ? 6 : this._hours <= 168 ? 7 : 6;
+    for (let i = 0; i <= ticks; i++) {
+      const t = t0 + ((now - t0) * i) / ticks, d = new Date(t * 1000);
+      const label = this._hours <= 24 ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+        : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+      const anchor = i === 0 ? "start" : i === ticks ? "end" : "middle";
+      out += `<text x="${x(t)}" y="${H - 6}" text-anchor="${anchor}">${label}</text>`;
+    }
+    // break the line at gaps > 20 min (device offline / HA stopped)
+    let path = "", area = "", seg = [];
+    const flush = () => {
+      if (seg.length > 1) {
+        const d = seg.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+        path += d;
+        area += d + `L${x(seg[seg.length - 1][0]).toFixed(1)},${H - B}L${x(seg[0][0]).toFixed(1)},${H - B}Z`;
+      }
+      seg = [];
+    };
+    pts.forEach((p, i) => { if (i && p[0] - pts[i - 1][0] > 1200) flush(); seg.push(p); });
+    flush();
+    out += `<path class="tarea" d="${area}"/><path class="tline" d="${path}"/>`;
+    svg.innerHTML = out;
+  }
 
   _tick() {
     if (!this._built || !this.dev) return;

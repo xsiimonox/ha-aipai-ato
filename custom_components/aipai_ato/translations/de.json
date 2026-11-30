@@ -143,6 +143,9 @@
       },
       "calibration_cancel": {
         "name": "Kalibrierung abbrechen"
+      },
+      "set_timezone": {
+        "name": "Zeitzone setzen"
       }
     },
     "switch": {
@@ -242,6 +245,16 @@
           "name": "Sekunden",
           "description": ""
         },
+        "serial": {
+          "name": "Seriennummer",
+          "description": ""
+        }
+      }
+    },
+    "clear_log": {
+      "name": "Protokoll leeren",
+      "description": "Löscht das Ereignisprotokoll.",
+      "fields": {
         "serial": {
           "name": "Seriennummer",
           "description": ""

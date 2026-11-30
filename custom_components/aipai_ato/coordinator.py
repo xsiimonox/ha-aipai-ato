@@ -25,6 +25,7 @@ import paho.mqtt.client as mqtt
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
@@ -40,6 +41,7 @@ from .const import (
 )
 from .guard import TopupGuard
 from .reservoir import ReservoirTracker
+from .history import EventLog, TemperatureHistory
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,6 +50,40 @@ CALIBRATION_SECONDS = 10
 # a manual motorStart increments the device's top-up counter by one; ignore it
 # for the automatic consumption estimate for this long after the run
 SWALLOW_WINDOW = 180
+TEMP_RANGE = (20.0, 30.0)  # outside -> warning in the event log
+TEMP_JUMP = 1.5  # °C between two readings -> warning (sensor problem?)
+CLOCK_DRIFT_MIN = 5
+
+STATUS_TEXT = {
+    "running": "aktiv",
+    "pumping": "Pumpe läuft",
+    "stopped": "gestoppt (Automatik aus)",
+    "fault": "Wassermangel oder Pumpenfehler",
+    "unknown": "unbekannt",
+}
+# acknowledgements sent by the firmware (Chinese) -> German
+ACK_TEXT = {
+    "水泵已运行": "Pumpe läuft",
+    "水泵已停止": "Pumpe gestoppt",
+    "滤布已重置": "Automatik fortgesetzt",
+    "电机已运行": "Motor läuft",
+    "设备已尝试继续运行": "Gerät läuft weiter",
+    "时间已校准": "Uhrzeit gestellt",
+    "时区已更新": "Zeitzone gestellt",
+    "设置完成": "Einstellung gespeichert",
+    "成功保存到设备": "gespeichert",
+    "错误指令": "unbekannter Befehl",
+}
+COMMAND_TEXT = {
+    "motorStart": "Pumpe starten",
+    "motorStop": "Pumpe stoppen / Automatik aus",
+    "reFilter": "Automatik einschalten",
+    "motorRecover": "Fortsetzen",
+    "deviceSet": "Modus/Pumpzeit setzen",
+    "timeSet": "Uhrzeit stellen",
+    "tempPlus": "Temperaturkorrektur setzen",
+    "timeZoneSet": "Zeitzone setzen",
+}
 
 
 def parse_read_log(obj: dict[str, Any]) -> dict[str, Any]:
@@ -131,6 +167,7 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         password: str,
         poll_interval: int,
         max_pump_time: int = 30,
+        client_suffix: str = "",
         guard_max_per_hour: int = 0,
         guard_max_per_day: int = 0,
         guard_auto_off: bool = False,
@@ -146,6 +183,13 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.guard = TopupGuard(guard_max_per_hour, guard_max_per_day)
         self.guard_auto_off = guard_auto_off
         self.reservoir = ReservoirTracker(hass, serial)
+        self.log = EventLog(hass, serial)
+        self.temps = TemperatureHistory(hass, serial)
+        self._online: bool | None = None
+        self._mqtt_up: bool | None = None
+        self._temp_out_of_range = False
+        self._clock_drift_logged = False
+        self._reservoir_low_logged = False
         self._broker = broker
         self._port = port
         self._sub_topic = f"water/{serial}/dev"
@@ -173,7 +217,9 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         self._client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
-            client_id=f"water-{serial}-HA",
+            # unique per HA installation: two clients with the same id kick each
+            # other off the broker (seen as "MQTT disconnected" every few seconds)
+            client_id=f"water-{serial}-HA{'-' + client_suffix if client_suffix else ''}",
             clean_session=True,
         )
         self._client.username_pw_set(username, password)
@@ -183,9 +229,16 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._client.reconnect_delay_set(min_delay=2, max_delay=60)
 
     # ------------------------------------------------------------------ MQTT
+    async def async_load_storage(self) -> None:
+        await self.reservoir.async_load()
+        await self.log.async_load()
+        await self.temps.async_load()
+        self.log.add("info", "start", "Integration gestartet",
+                     broker=f"{self._broker}:{self._port}")
+
     async def async_start(self) -> None:
         """Load stored state and connect to the broker."""
-        await self.reservoir.async_load()
+        await self.async_load_storage()
 
         def _connect() -> None:
             self._client.connect_async(self._broker, self._port, keepalive=60)
@@ -195,6 +248,8 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             await asyncio.wait_for(self._connected.wait(), timeout=15)
         except asyncio.TimeoutError as err:
+            self.log.add("error", "mqtt_connect_failed",
+                         f"Keine Verbindung zum MQTT-Broker {self._broker}:{self._port}")
             await self.async_stop()
             raise UpdateFailed(
                 f"Cannot connect to MQTT broker {self._broker}:{self._port}"
@@ -215,17 +270,34 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._client.loop_stop()
 
         await self.hass.async_add_executor_job(_stop)
+        await self.log.async_flush()
+        await self.temps.async_flush()
 
     def _on_connect(self, client, userdata, flags, reason_code, properties=None):
         if reason_code.is_failure:
             _LOGGER.error("MQTT connect failed: %s", reason_code)
+            self.hass.loop.call_soon_threadsafe(self._mqtt_state, False, str(reason_code))
             return
         client.subscribe(self._sub_topic, qos=0)
         self.hass.loop.call_soon_threadsafe(self._connected.set)
+        self.hass.loop.call_soon_threadsafe(self._mqtt_state, True, "")
 
     def _on_disconnect(self, client, userdata, flags, reason_code, properties=None):
         _LOGGER.debug("MQTT disconnected: %s", reason_code)
         self.hass.loop.call_soon_threadsafe(self._connected.clear)
+        self.hass.loop.call_soon_threadsafe(self._mqtt_state, False, str(reason_code))
+
+    @callback
+    def _mqtt_state(self, up: bool, reason: str) -> None:
+        if up == self._mqtt_up:
+            return
+        first = self._mqtt_up is None
+        self._mqtt_up = up
+        if up:
+            self.log.add("info", "mqtt_connected",
+                         "Verbunden mit MQTT-Broker" if first else "MQTT-Verbindung wiederhergestellt")
+        else:
+            self.log.add("error", "mqtt_disconnected", f"MQTT-Verbindung getrennt ({reason})")
 
     def _on_message(self, client, userdata, msg):
         try:
@@ -247,10 +319,16 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 and new["topups_today"] > old["topups_today"]
             ):
                 self.topup_detected_at = time.monotonic()
+            self._set_online(True)
+            self._log_changes(old, new)
             self._account_consumption(new)
+            self._check_reservoir()
             if self.guard.observe(new.get("topups_today")):
                 self._guard_tripped()
             new["topups_last_hour"] = self.guard.last_hour()
+            stats = self.temps.stats(24)
+            new["temp_min_24h"], new["temp_max_24h"], new["temp_avg_24h"] = (
+                stats["min"], stats["max"], stats["avg"])
             if self._pending and not self._pending.done():
                 self._pending.set_result(new)
             else:
@@ -260,11 +338,87 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Any other answer: command acknowledgement ("msg" is an i18n key)
         self.last_event_type = obj.get("type")
         self.last_event = obj.get("msg")
+        msg = str(obj.get("msg") or "")
+        text = ACK_TEXT.get(msg, msg)
+        level = "warning" if msg == "错误指令" else "info"
+        self.log.add(level, "ack", f"Gerät bestätigt {obj.get('type')}: {text}", type=obj.get("type"), raw=msg)
         if self.data is not None:
             self.async_update_listeners()
         if obj.get("type") in ("motorStop", "motorStart", "motorRecover",
                                "reFilter", "deviceSet", "timeSet", "tempPlus"):
             self.hass.async_create_task(self._delayed_refresh())
+
+    # ---------------------------------------------------------- event log
+    @callback
+    def _set_online(self, online: bool, reason: str = "") -> None:
+        if online == self._online:
+            return
+        first = self._online is None
+        self._online = online
+        if online and not first:
+            self.log.add("info", "device_online", "Gerät antwortet wieder")
+        elif not online:
+            self.log.add("error", "device_offline", f"Gerät antwortet nicht ({reason})")
+
+    @callback
+    def _log_changes(self, old: dict[str, Any], new: dict[str, Any]) -> None:
+        log = self.log
+        if old.get("status") != new.get("status"):
+            status = new.get("status") or "unknown"
+            level = {"fault": "error", "stopped": "warning", "unknown": "warning"}.get(status, "info")
+            prev = STATUS_TEXT.get(old.get("status") or "", "–") if old else "–"
+            log.add(level, "status", f"Status: {STATUS_TEXT.get(status, status)} (vorher {prev})",
+                    isrun=new.get("isrun"))
+        if old and old.get("water_mode") != new.get("water_mode"):
+            log.add("info", "mode", f"Modus geändert: {new.get('water_mode')}")
+        if old and old.get("water_time") != new.get("water_time"):
+            log.add("info", "water_time", f"Pumpzeit geändert: {new.get('water_time')} s")
+        a, b = old.get("topups_today"), new.get("topups_today")
+        if a is not None and b is not None and b != a:
+            delta = b - a if b > a else b
+            if delta > 0:
+                log.add("info", "topup", f"Nachfüllung erkannt (+{delta}, heute {b})", count=b)
+
+        temp = new.get("temperature")
+        if temp is not None:
+            self.temps.add(temp)
+            last = old.get("temperature")
+            if last is not None and abs(temp - last) >= TEMP_JUMP:
+                log.add("warning", "temp_jump",
+                        f"Temperatursprung {last:.1f} → {temp:.1f} °C (Fühler prüfen?)")
+            out = not (TEMP_RANGE[0] <= temp <= TEMP_RANGE[1])
+            if out and not self._temp_out_of_range:
+                log.add("warning", "temp_range",
+                        f"Temperatur {temp:.1f} °C außerhalb {TEMP_RANGE[0]:.0f}–{TEMP_RANGE[1]:.0f} °C")
+            elif not out and self._temp_out_of_range:
+                log.add("info", "temp_range", f"Temperatur wieder im Bereich ({temp:.1f} °C)")
+            self._temp_out_of_range = out
+
+        dev = new.get("device_time")
+        if dev:
+            try:
+                drift = abs((datetime.strptime(dev, "%Y-%m-%d %H:%M") - dt_util.now().replace(tzinfo=None)).total_seconds()) / 60
+            except ValueError:
+                drift = 0
+            if drift > CLOCK_DRIFT_MIN and not self._clock_drift_logged:
+                hours = round(drift / 60)
+                if hours and abs(drift - hours * 60) <= 3:
+                    text = (f"Geräteuhr weicht {hours} h ab – vermutlich falsche Zeitzone am Gerät "
+                            "(Sommerzeit?) – „Zeitzone setzen“ drücken")
+                else:
+                    text = f"Geräteuhr weicht {drift:.0f} min ab – „Uhrzeit synchronisieren“ drücken"
+                log.add("warning", "clock", text, device_time=dev)
+                self._clock_drift_logged = True
+            elif drift <= CLOCK_DRIFT_MIN:
+                self._clock_drift_logged = False
+
+    @callback
+    def _check_reservoir(self) -> None:
+        low = self.reservoir.low
+        if low and not self._reservoir_low_logged:
+            self.log.add("warning", "reservoir_low",
+                         f"Vorratsbehälter fast leer ({self.reservoir.level_pct} %)")
+        self._reservoir_low_logged = bool(low)
 
     # ---------------------------------------------------- reservoir estimate
     @callback
@@ -303,6 +457,7 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @callback
     def reservoir_changed(self) -> None:
+        self._check_reservoir()
         if self.data is not None:
             self.async_update_listeners()
 
@@ -323,6 +478,10 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "auto_off": self.guard_auto_off,
             },
         )
+        self.log.add("error", "guard",
+                     f"Nachfüll-Wächter ausgelöst: {self.guard.tripped_value} Nachfüllungen "
+                     + ("pro Tag" if self.guard.reason == "per_day" else "in der letzten Stunde")
+                     + (" – Automatik wird abgeschaltet" if self.guard_auto_off else ""))
         if self.guard_auto_off:
             self._restore_auto = False
             self.hass.async_create_task(
@@ -332,6 +491,7 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     @callback
     def reset_guard(self) -> None:
         self.guard.reset()
+        self.log.add("info", "guard_reset", "Nachfüll-Wächter zurückgesetzt")
         if self.data is not None:
             self.data["topups_last_hour"] = self.guard.last_hour()
             self.async_update_listeners()
@@ -363,6 +523,7 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._safety_unsub = None
         if self._run_started is not None and not self._run_is_calibration:
             _LOGGER.info("Safety stop after %s s", self.max_pump_time)
+            self.log.add("warning", "safety_stop", f"Sicherheitsstopp nach {self.max_pump_time} s")
             await self.async_pump_stop()
 
     async def async_pump_stop(self) -> float:
@@ -376,6 +537,8 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             duration = time.monotonic() - self._run_started
             if not self._run_is_calibration:
                 self.reservoir.add_pump_time(duration)
+            self.log.add("info", "pump_run", f"Manueller Pumpenlauf beendet ({duration:.1f} s)"
+                         + (" – Kalibrierung" if self._run_is_calibration else ""), seconds=round(duration, 1))
             self._run_started = None
             self._swallow_until = time.monotonic() + SWALLOW_WINDOW
         if self._restore_auto and not self.guard.tripped:
@@ -392,6 +555,7 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if (self.data or {}).get("pumping") or self._run_started is not None:
             raise HomeAssistantError("Pump is already running")
         self.calibration = "running"
+        self.log.add("info", "calibration", f"Kalibrierung gestartet ({self.calibration_seconds} s)")
         self.async_update_listeners()
         self._calibration_task = self.hass.async_create_task(self._run_calibration())
 
@@ -407,6 +571,7 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise
         except HomeAssistantError as err:
             _LOGGER.error("Calibration failed: %s", err)
+            self.log.add("error", "calibration", f"Kalibrierung fehlgeschlagen: {err}")
             self.calibration = "idle"
         finally:
             self._calibration_task = None
@@ -419,6 +584,7 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         flow = round(ml / self.calibration_seconds, 3)
         self.reservoir.set_flow(flow)
         self.reservoir.consume_ml(ml)
+        self.log.add("info", "calibration", f"Kalibrierung gespeichert: {ml:g} ml / {self.calibration_seconds} s = {flow} ml/s")
         self.calibration = "idle"
         self.async_update_listeners()
         return flow
@@ -427,6 +593,8 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def cancel_calibration(self) -> None:
         if self._calibration_task:
             self._calibration_task.cancel()
+        if self.calibration != "idle":
+            self.log.add("info", "calibration", "Kalibrierung abgebrochen")
         self.calibration = "idle"
         self.async_update_listeners()
 
@@ -451,15 +619,34 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pending = loop.create_future()
         try:
             await self.async_publish(
-                {"type": "readLog", "month": datetime.now().month}
+                {"type": "readLog", "month": dt_util.now().month}
             )
             return await asyncio.wait_for(self._pending, RESPONSE_TIMEOUT)
         except asyncio.TimeoutError as err:
+            self._set_online(False, f"keine Antwort in {RESPONSE_TIMEOUT} s")
             raise UpdateFailed("Device did not answer (offline?)") from err
         except HomeAssistantError as err:
+            self._set_online(False, str(err))
             raise UpdateFailed(str(err)) from err
         finally:
             self._pending = None
 
+    async def async_set_timezone(self) -> str:
+        """Send Home Assistant's current UTC offset (whole hours, like the app) and the time."""
+        offset = dt_util.now().utcoffset()
+        hours = offset.total_seconds() / 3600 if offset else 0
+        value = str(int(hours)) if hours == int(hours) else str(hours)
+        await self.async_command({"type": "timeZoneSet", "timeZone": value})
+        await asyncio.sleep(1.5)
+        await self.async_command({"type": "timeSet", "time": int(time.time())})
+        self._clock_drift_logged = False
+        return value
+
     async def async_command(self, payload: dict[str, Any]) -> None:
-        await self.async_publish(payload)
+        kind = payload.get("type", "?")
+        try:
+            await self.async_publish(payload)
+        except HomeAssistantError as err:
+            self.log.add("error", "command_failed", f"Befehl {kind} nicht gesendet: {err}")
+            raise
+        self.log.add("info", "command", f"Befehl gesendet: {COMMAND_TEXT.get(kind, kind)}", type=kind)

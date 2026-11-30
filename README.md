@@ -15,6 +15,8 @@ für Aquarien (Modell `W01`).
 - **Füllstand des Vorratsbehälters** berechnet aus der Pumpenlaufzeit, inkl. **Kalibrierung** der Förderleistung
 - **Nachfüll-Wächter**: Alarm bei zu häufigem Nachfüllen (hängender Sensor, Leck …)
 - Statistik der Nachfüllungen (heute, gestern, Monat, letzte Stunde, 30-Tage-Diagramm)
+- **Temperaturverlauf** (alle 5 Minuten, 30 Tage, Min/Max/Ø, CSV-Export)
+- **Ereignis-Protokoll** zur Fehlersuche, plus *Diagnose herunterladen*
 
 ## Installation
 
@@ -32,6 +34,32 @@ Ordner `custom_components/aipai_ato` nach `<HA-config>/custom_components/` kopie
 - Alternativ IP oder Seriennummer manuell eingeben.
 
 Danach erscheint in der Seitenleiste **„Nachfüllanlage“**.
+
+## Protokoll & Fehlersuche
+
+Die Seitenleiste zeigt ein **Protokoll** (Filter: Alle / Warnungen / Fehler, Download als Text). Erfasst werden u. a.:
+
+| Ereignis | Stufe |
+|---|---|
+| MQTT verbunden / getrennt / wiederhergestellt, Gerät antwortet nicht / wieder | Info / Fehler |
+| Statuswechsel (aktiv, Pumpe läuft, gestoppt, **Wassermangel/Pumpenfehler**) | Info / Warnung / Fehler |
+| Nachfüllung erkannt, Modus- und Pumpzeit-Änderungen | Info |
+| gesendete Befehle und Bestätigungen des Geräts (übersetzt) | Info |
+| Temperatur außerhalb 20–30 °C, Temperatursprung ≥ 1,5 °C (Fühler prüfen?) | Warnung |
+| Geräteuhr weicht > 5 min ab (bei ganzen Stunden: Hinweis auf falsche Zeitzone) | Warnung |
+| Sicherheitsstopp, Nachfüll-Wächter, Behälter fast leer, Kalibrierung | Info / Warnung / Fehler |
+
+Die letzten 1000 Einträge werden gespeichert (`.storage/aipai_ato.<SN>.log`). Für Fehlermeldungen zusätzlich:
+*Einstellungen → Geräte & Dienste → AIPAI Smart ATO → ⋮ → Diagnose herunterladen* (Zugangsdaten werden geschwärzt).
+
+**Zeitzone:** Geht die Geräteuhr genau 1 h vor oder nach (z. B. nach der Zeitumstellung), dann *Zeitzone setzen*
+drücken. Damit werden die Zeitzone und die Uhrzeit von Home Assistant auf das Gerät übertragen.
+
+## Temperaturverlauf
+
+Ein Messwert alle 5 Minuten, 30 Tage lang gespeichert (`.storage/aipai_ato.<SN>.temperature`), unabhängig vom
+Recorder. Das Panel zeigt 24 h / 7 Tage / 30 Tage mit Min/Max/Ø und bietet einen CSV-Export. Der Temperatursensor hat
+zusätzlich die Attribute `min_24h`, `max_24h`, `avg_24h`. Die normale HA-Historie des Sensors gibt es weiterhin.
 
 ## Vorratsbehälter-Füllstand & Kalibrierung
 
@@ -75,7 +103,7 @@ Werte werden in `.storage/aipai_ato.<Seriennummer>` gespeichert und überstehen 
 | `select.…_modus`, `number.…_pumpzeit_pro_nachfullung` | Timer/Schwimmer, 5–60 s |
 | `number.…_behaltergrosse`, `…_behalter_inhalt_setzen`, `…_forderleistung_pumpe`, `…_warnschwelle_behalter` | Behälter-Einstellungen |
 | `button.…_behalter_aufgefullt`, `…_kalibrierung_starten_10_s_pumpen`, `…_kalibrierung_abbrechen` | Behälter / Kalibrierung |
-| `button.…_fortsetzen`, `…_uhrzeit_synchronisieren`, `…_nachfull_wachter_zurucksetzen` | Gerät / Wächter |
+| `button.…_fortsetzen`, `…_uhrzeit_synchronisieren`, `…_zeitzone_setzen`, `…_nachfull_wachter_zurucksetzen` | Gerät / Wächter |
 
 ### Dienste
 
@@ -85,6 +113,7 @@ Werte werden in `.storage/aipai_ato.<Seriennummer>` gespeichert und überstehen 
 | `aipai_ato.finish_calibration` | `ml` (gibt `flow_ml_s` zurück) |
 | `aipai_ato.set_reservoir` | `capacity_l`, `content_l`, `flow_ml_s`, `refill` (alle optional) |
 | `aipai_ato.pump_run` | `seconds` (1–600) |
+| `aipai_ato.clear_log` | – |
 
 Bei mehreren Geräten zusätzlich `serial` angeben.
 

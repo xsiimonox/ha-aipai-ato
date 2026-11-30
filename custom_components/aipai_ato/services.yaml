@@ -44,3 +44,8 @@ pump_run:
     serial:
       selector:
         text:
+clear_log:
+  fields:
+    serial:
+      selector:
+        text:
