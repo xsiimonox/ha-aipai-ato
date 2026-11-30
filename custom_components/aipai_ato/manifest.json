@@ -1,11 +1,11 @@
 {
   "domain": "aipai_ato",
   "name": "AIPAI Smart ATO",
-  "codeowners": [
-    "@xsiimonox"
-  ],
   "after_dependencies": [
     "recorder"
+  ],
+  "codeowners": [
+    "@xsiimonox"
   ],
   "config_flow": true,
   "dependencies": [
