@@ -10,10 +10,12 @@ CONF_BROKER_PASS = "broker_password"
 CONF_POLL_INTERVAL = "poll_interval"
 
 # Values hardcoded in the vendor app (DOSEEN / AIPAI "ctrl-water.html").
-DEFAULT_BROKER = "mqtt.doseen.com"
-DEFAULT_BROKER_PORT = 1883
-DEFAULT_BROKER_USER = "aplus"
-DEFAULT_BROKER_PASS = "19491001"
+from .doseen_mqtt import (  # noqa: E402  shared with AiPai Studio
+    BROKER_HOST as DEFAULT_BROKER,
+    BROKER_PASSWORD as DEFAULT_BROKER_PASS,
+    BROKER_PORT_TCP as DEFAULT_BROKER_PORT,
+    BROKER_USERNAME as DEFAULT_BROKER_USER,
+)
 DEFAULT_POLL_INTERVAL = 30  # seconds
 CONF_MAX_PUMP_TIME = "max_pump_time"
 # motorStart runs the pump until motorStop - safety auto-off for manual runs

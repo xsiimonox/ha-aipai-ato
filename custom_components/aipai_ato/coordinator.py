@@ -20,14 +20,13 @@ import time
 from datetime import datetime, timedelta
 from typing import Any
 
-import paho.mqtt.client as mqtt
-
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .doseen_mqtt import KIND_WATER, command_topic, create_client, decode_payload, device_topic
 from .const import (
     DOMAIN,
     ISRUN_STOPPED,
@@ -192,8 +191,8 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._reservoir_low_logged = False
         self._broker = broker
         self._port = port
-        self._sub_topic = f"water/{serial}/dev"
-        self._pub_topic = f"water/{serial}/mob"
+        self._sub_topic = device_topic(KIND_WATER, serial)
+        self._pub_topic = command_topic(KIND_WATER, serial)
         self._connected = asyncio.Event()
         self._pending: asyncio.Future | None = None
         self.last_event: str | None = None
@@ -215,18 +214,16 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.calibration_seconds = CALIBRATION_SECONDS
         self._calibration_task: asyncio.Task | None = None
 
-        self._client = mqtt.Client(
-            mqtt.CallbackAPIVersion.VERSION2,
+        self._client = create_client(
             # unique per HA installation: two clients with the same id kick each
             # other off the broker (seen as "MQTT disconnected" every few seconds)
-            client_id=f"water-{serial}-HA{'-' + client_suffix if client_suffix else ''}",
-            clean_session=True,
+            f"water-{serial}-HA{'-' + client_suffix if client_suffix else ''}",
+            username=username,
+            password=password,
         )
-        self._client.username_pw_set(username, password)
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
         self._client.on_message = self._on_message
-        self._client.reconnect_delay_set(min_delay=2, max_delay=60)
 
     # ------------------------------------------------------------------ MQTT
     async def async_load_storage(self) -> None:
@@ -300,9 +297,8 @@ class AipaiAtoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.log.add("error", "mqtt_disconnected", f"MQTT-Verbindung getrennt ({reason})")
 
     def _on_message(self, client, userdata, msg):
-        try:
-            obj = json.loads(msg.payload)
-        except ValueError:
+        obj = decode_payload(msg.payload)
+        if obj is None:
             _LOGGER.debug("Non-JSON payload on %s: %s", msg.topic, msg.payload)
             return
         self.hass.loop.call_soon_threadsafe(self._handle_message, obj)
