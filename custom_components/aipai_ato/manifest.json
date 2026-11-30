@@ -4,6 +4,9 @@
   "codeowners": [
     "@xsiimonox"
   ],
+  "after_dependencies": [
+    "recorder"
+  ],
   "config_flow": true,
   "dependencies": [
     "http",
@@ -27,5 +30,5 @@
   "requirements": [
     "paho-mqtt>=1.6.1"
   ],
-  "version": "0.3.1"
+  "version": "0.3.2"
 }

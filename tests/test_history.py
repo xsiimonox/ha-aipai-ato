@@ -6,7 +6,7 @@ from custom_components.aipai_ato.const import DOMAIN
 from custom_components.aipai_ato.diagnostics import async_get_config_entry_diagnostics
 from custom_components.aipai_ato.history import TemperatureHistory
 
-from .helpers import mocked_device
+from .helpers import entity, mocked_device
 from .test_parse import PAYLOAD
 from .test_reservoir import bump
 
@@ -105,3 +105,44 @@ async def test_set_timezone_and_clock_hint(hass: HomeAssistant):
         assert sent[0] == {"type": "timeZoneSet", "timeZone": value}
         assert sent[1]["type"] == "timeSet"
         await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_temperature_backfilled_from_recorder(recorder_mock, hass: HomeAssistant, hass_ws_client, freezer):
+    """Before the own recording starts, the panel shows the sensor's HA history."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done as wait_recorded,
+    )
+
+    entry = MockConfigEntry(domain=DOMAIN, data={"serial": "123", "host": ""})
+    entry.add_to_hass(hass)
+    with mocked_device(PAYLOAD, []):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        c = entry.runtime_data
+        sensor = entity(hass, "sensor", "_temperature")
+        # sensor history from earlier versions (6 h and 3 h ago)
+        now = dt_util.utcnow()
+        for hours, value in ((6, 25.1), (3, 25.6), (2, "unavailable")):
+            freezer.move_to(now - timedelta(hours=hours))
+            hass.states.async_set(sensor, str(value))
+            await hass.async_block_till_done()
+            await wait_recorded(hass)
+        freezer.move_to(now)
+        c.temps.samples = []
+        c.temps.add(25.9)
+
+        ws = await hass_ws_client(hass)
+        await ws.send_json({"id": 1, "type": "aipai_ato/temperature", "serial": "123", "hours": 24})
+        msg = await ws.receive_json()
+        assert msg["success"], msg
+        r = msg["result"]
+        assert r["recorded"] == 1 and r["from_recorder"] >= 2, r
+        values = [s[1] for s in r["samples"]]
+        assert 25.1 in values and 25.6 in values and values[-1] == 25.9
+        assert [s[0] for s in r["samples"]] == sorted(s[0] for s in r["samples"])
+        assert r["stats"]["min"] == 25.1 and r["stats"]["max"] == 25.9
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()

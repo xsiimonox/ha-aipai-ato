@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -12,13 +15,17 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .history import TEMP_INTERVAL, downsample, sample_stats
+
+_LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "aipai-ato"
 STATIC_URL = "/aipai_ato_static"
 PANEL_JS = "aipai-ato-panel.js"
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 
 ATTR_SERIAL = "serial"
 
@@ -163,16 +170,60 @@ def ws_log_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     {vol.Required("type"): "aipai_ato/temperature", vol.Required("serial"): str,
      vol.Optional("hours", default=24): vol.All(vol.Coerce(float), vol.Range(min=1, max=24 * 30))}
 )
-@callback
-def ws_temperature(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+@websocket_api.async_response
+async def ws_temperature(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     c = _by_serial(hass, msg["serial"])
     if c is None:
         connection.send_error(msg["id"], "not_found", "Unknown serial")
         return
+    now = time.time()
+    start = now - msg["hours"] * 3600
+    own = c.temps.since(msg["hours"], now)
+    # The own recording only starts when the integration is installed and has
+    # gaps while Home Assistant is down. Fill the time before its first sample
+    # from the recorder history of the temperature sensor.
+    until = own[0][0] if own else now
+    older: list[list[float]] = []
+    if until - start > 2 * TEMP_INTERVAL:
+        older = await _recorder_samples(hass, c.serial, start, until - TEMP_INTERVAL / 2)
+    samples = older + own
     connection.send_result(msg["id"], {
-        "samples": c.temps.since(msg["hours"]),
-        "stats": c.temps.stats(msg["hours"]),
+        "samples": samples,
+        "stats": sample_stats(samples),
+        "recorded": len(own),
+        "from_recorder": len(older),
     })
+
+
+async def _recorder_samples(hass: HomeAssistant, serial: str, start: float, end: float) -> list[list[float]]:
+    """Temperature sensor history from the HA recorder, one value per 5 minutes."""
+    if "recorder" not in hass.config.components:
+        return []
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{serial}_temperature")
+    if entity_id is None:
+        return []
+    from homeassistant.components.recorder import get_instance, history
+
+    start_dt = dt_util.utc_from_timestamp(start)
+    end_dt = dt_util.utc_from_timestamp(end)
+    try:
+        result = await get_instance(hass).async_add_executor_job(
+            partial(
+                history.state_changes_during_period, hass, start_dt, end_dt, entity_id,
+                no_attributes=True, include_start_time_state=True,
+            )
+        )
+    except Exception:  # noqa: BLE001 - history is a bonus, never break the panel
+        _LOGGER.debug("Recorder history for %s not available", entity_id, exc_info=True)
+        return []
+    points = []
+    for state in result.get(entity_id, []):
+        try:
+            value = float(state.state)
+        except (TypeError, ValueError):
+            continue  # unknown / unavailable
+        points.append((max(state.last_updated.timestamp(), start), value))
+    return downsample(points)
 
 
 # ---------------------------------------------------------------------- panel

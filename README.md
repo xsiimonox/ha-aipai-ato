@@ -60,6 +60,8 @@ drücken. Damit werden die Zeitzone und die Uhrzeit von Home Assistant auf das G
 Ein Messwert alle 5 Minuten, 30 Tage lang gespeichert (`.storage/aipai_ato.<SN>.temperature`), unabhängig vom
 Recorder. Das Panel zeigt 24 h / 7 Tage / 30 Tage mit Min/Max/Ø und bietet einen CSV-Export. Der Temperatursensor hat
 zusätzlich die Attribute `min_24h`, `max_24h`, `avg_24h`. Die normale HA-Historie des Sensors gibt es weiterhin.
+Für Zeiten vor der eigenen Aufzeichnung (z. B. vor der Installation von 0.3.0) holt das Panel die Werte aus der
+Recorder-Historie des Temperatursensors, soweit der Recorder sie noch hat (Standard: 10 Tage).
 
 ## Vorratsbehälter-Füllstand & Kalibrierung
 
