@@ -1,0 +1,252 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "AIPAI Smart ATO",
+        "description": "Wie soll das Gerät gefunden werden?",
+        "menu_options": {
+          "scan": "Netzwerk automatisch durchsuchen",
+          "manual": "IP / Seriennummer manuell eingeben"
+        }
+      },
+      "scan": {
+        "title": "Gefundene Geräte",
+        "data": {
+          "host": "Gerät"
+        }
+      },
+      "manual": {
+        "title": "Manuell",
+        "description": "Das Gerät wird über den MQTT-Broker gesteuert. Standard ist der Hersteller-Broker. Für Betrieb ohne Cloud: mqtt.doseen.com per DNS auf einen eigenen Broker umleiten (siehe README).",
+        "data": {
+          "host": "IP-Adresse des Geräts (zum Auslesen der Seriennummer)",
+          "serial": "Seriennummer (leer = automatisch per IP)",
+          "broker": "MQTT-Broker",
+          "broker_port": "Port",
+          "broker_username": "Benutzer",
+          "broker_password": "Passwort"
+        }
+      },
+      "discovery_confirm": {
+        "title": "AIPAI Smart ATO",
+        "description": "Nachfüllanlage {serial} unter {host} gefunden. Hinzufügen?"
+      }
+    },
+    "error": {
+      "cannot_connect": "Gerät nicht erreichbar.",
+      "need_host_or_serial": "Bitte IP-Adresse oder Seriennummer angeben."
+    },
+    "abort": {
+      "already_configured": "Gerät ist bereits eingerichtet.",
+      "not_aipai_ato": "Kein AIPAI ATO.",
+      "no_devices_found": "Kein Gerät im Netzwerk gefunden. Bitte manuell hinzufügen."
+    },
+    "flow_title": "AIPAI ATO {serial} ({host})"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "poll_interval": "Abfrageintervall (Sekunden)",
+          "broker": "MQTT-Broker",
+          "broker_port": "Port",
+          "broker_username": "Benutzer",
+          "broker_password": "Passwort",
+          "max_pump_time": "Max. Pumpzeit manuell (s, Sicherheitsstopp)",
+          "guard_max_per_hour": "Wächter: max. Nachfüllungen pro Stunde (0 = aus)",
+          "guard_max_per_day": "Wächter: max. Nachfüllungen pro Tag (0 = aus)",
+          "guard_auto_off": "Wächter: automatisches Nachfüllen bei Alarm abschalten"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "temperature": {
+        "name": "Temperatur"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "running": "Aktiv",
+          "stopped": "Gestoppt",
+          "fault": "Wassermangel / Pumpenfehler",
+          "unknown": "Unbekannt",
+          "pumping": "Pumpe läuft"
+        }
+      },
+      "topups_today": {
+        "name": "Nachfüllungen heute"
+      },
+      "topups_yesterday": {
+        "name": "Nachfüllungen gestern"
+      },
+      "topups_month": {
+        "name": "Nachfüllungen Monat"
+      },
+      "device_time": {
+        "name": "Gerätezeit"
+      },
+      "last_event": {
+        "name": "Letzte Gerätemeldung"
+      },
+      "topups_last_hour": {
+        "name": "Nachfüllungen letzte Stunde"
+      },
+      "reservoir_level": {
+        "name": "Behälter Füllstand"
+      },
+      "reservoir_volume": {
+        "name": "Behälter Inhalt"
+      },
+      "pump_runtime_total": {
+        "name": "Pumpenlaufzeit gesamt"
+      },
+      "calibration": {
+        "name": "Kalibrierung",
+        "state": {
+          "idle": "Bereit",
+          "running": "Pumpe läuft (10 s)",
+          "waiting": "Wartet auf Menge (ml)"
+        }
+      }
+    },
+    "binary_sensor": {
+      "fault": {
+        "name": "Vorrat leer / Pumpenfehler"
+      },
+      "topup_active": {
+        "name": "Nachfüllung erkannt (Wasserstand niedrig)"
+      },
+      "guard": {
+        "name": "Zu häufiges Nachfüllen"
+      },
+      "reservoir_low": {
+        "name": "Behälter fast leer"
+      }
+    },
+    "button": {
+      "resume": {
+        "name": "Fortsetzen"
+      },
+      "sync_time": {
+        "name": "Uhrzeit synchronisieren"
+      },
+      "reset_guard": {
+        "name": "Nachfüll-Wächter zurücksetzen"
+      },
+      "reservoir_refilled": {
+        "name": "Behälter aufgefüllt"
+      },
+      "calibration_start": {
+        "name": "Kalibrierung starten (10 s pumpen)"
+      },
+      "calibration_cancel": {
+        "name": "Kalibrierung abbrechen"
+      }
+    },
+    "switch": {
+      "auto_topup": {
+        "name": "Automatisches Nachfüllen"
+      },
+      "pump": {
+        "name": "Pumpe"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Modus",
+        "state": {
+          "timer": "Timer",
+          "traditional": "Schwimmer (traditionell)"
+        }
+      }
+    },
+    "number": {
+      "water_time": {
+        "name": "Pumpzeit pro Nachfüllung"
+      },
+      "temperature_offset": {
+        "name": "Temperaturkorrektur"
+      },
+      "reservoir_capacity": {
+        "name": "Behältergröße"
+      },
+      "reservoir_content": {
+        "name": "Behälter Inhalt setzen"
+      },
+      "flow_rate": {
+        "name": "Förderleistung Pumpe"
+      },
+      "reservoir_warn": {
+        "name": "Warnschwelle Behälter"
+      }
+    }
+  },
+  "services": {
+    "start_calibration": {
+      "name": "Kalibrierung starten",
+      "description": "Pumpt genau 10 s. Danach die geförderte Menge mit 'Kalibrierung abschließen' eingeben.",
+      "fields": {
+        "serial": {
+          "name": "Seriennummer",
+          "description": "Nur nötig bei mehreren Geräten"
+        }
+      }
+    },
+    "finish_calibration": {
+      "name": "Kalibrierung abschließen",
+      "description": "Geförderte Menge der 10-s-Kalibrierung in ml.",
+      "fields": {
+        "ml": {
+          "name": "ml",
+          "description": "Gemessene Menge"
+        },
+        "serial": {
+          "name": "Seriennummer",
+          "description": "Nur nötig bei mehreren Geräten"
+        }
+      }
+    },
+    "set_reservoir": {
+      "name": "Behälter einstellen",
+      "description": "Größe, Inhalt oder Förderleistung setzen.",
+      "fields": {
+        "capacity_l": {
+          "name": "Größe (L)",
+          "description": ""
+        },
+        "content_l": {
+          "name": "Inhalt (L)",
+          "description": ""
+        },
+        "flow_ml_s": {
+          "name": "Förderleistung (ml/s)",
+          "description": ""
+        },
+        "refill": {
+          "name": "Aufgefüllt",
+          "description": "Behälter ist voll"
+        },
+        "serial": {
+          "name": "Seriennummer",
+          "description": ""
+        }
+      }
+    },
+    "pump_run": {
+      "name": "Pumpe laufen lassen",
+      "description": "Pumpe für x Sekunden einschalten.",
+      "fields": {
+        "seconds": {
+          "name": "Sekunden",
+          "description": ""
+        },
+        "serial": {
+          "name": "Seriennummer",
+          "description": ""
+        }
+      }
+    }
+  }
+}

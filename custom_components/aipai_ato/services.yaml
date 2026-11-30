@@ -1,0 +1,46 @@
+start_calibration:
+  fields:
+    serial:
+      required: false
+      selector:
+        text:
+finish_calibration:
+  fields:
+    ml:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 100000
+          unit_of_measurement: mL
+          mode: box
+    serial:
+      required: false
+      selector:
+        text:
+set_reservoir:
+  fields:
+    capacity_l:
+      selector:
+        number: {min: 0, max: 1000, step: 0.1, unit_of_measurement: L, mode: box}
+    content_l:
+      selector:
+        number: {min: 0, max: 1000, step: 0.1, unit_of_measurement: L, mode: box}
+    flow_ml_s:
+      selector:
+        number: {min: 0, max: 500, step: 0.01, unit_of_measurement: mL/s, mode: box}
+    refill:
+      selector:
+        boolean:
+    serial:
+      selector:
+        text:
+pump_run:
+  fields:
+    seconds:
+      required: true
+      selector:
+        number: {min: 1, max: 600, unit_of_measurement: s, mode: box}
+    serial:
+      selector:
+        text:

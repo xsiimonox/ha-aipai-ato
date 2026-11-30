@@ -1,0 +1,252 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "AIPAI Smart ATO",
+        "description": "How should the device be found?",
+        "menu_options": {
+          "scan": "Search the network automatically",
+          "manual": "Enter IP / serial manually"
+        }
+      },
+      "scan": {
+        "title": "Devices found",
+        "data": {
+          "host": "Device"
+        }
+      },
+      "manual": {
+        "title": "Manual",
+        "description": "The device is controlled via MQTT. Default is the vendor broker. For local-only use, redirect mqtt.doseen.com via DNS to your own broker (see README).",
+        "data": {
+          "host": "Device IP address (used to read the serial)",
+          "serial": "Serial number (empty = auto via IP)",
+          "broker": "MQTT broker",
+          "broker_port": "Port",
+          "broker_username": "Username",
+          "broker_password": "Password"
+        }
+      },
+      "discovery_confirm": {
+        "title": "AIPAI Smart ATO",
+        "description": "Found ATO {serial} at {host}. Add it?"
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach device.",
+      "need_host_or_serial": "Enter an IP address or serial number."
+    },
+    "abort": {
+      "already_configured": "Device already configured.",
+      "not_aipai_ato": "Not an AIPAI ATO.",
+      "no_devices_found": "No device found on the network. Please add it manually."
+    },
+    "flow_title": "AIPAI ATO {serial} ({host})"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "poll_interval": "Poll interval (seconds)",
+          "broker": "MQTT broker",
+          "broker_port": "Port",
+          "broker_username": "Username",
+          "broker_password": "Password",
+          "max_pump_time": "Max. manual pump time (s, safety stop)",
+          "guard_max_per_hour": "Guard: max top-ups per hour (0 = off)",
+          "guard_max_per_day": "Guard: max top-ups per day (0 = off)",
+          "guard_auto_off": "Guard: switch off automatic top-up when tripped"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "temperature": {
+        "name": "Temperature"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "running": "Running",
+          "stopped": "Stopped",
+          "fault": "Water shortage / pump fault",
+          "unknown": "Unknown",
+          "pumping": "Pumping"
+        }
+      },
+      "topups_today": {
+        "name": "Top-ups today"
+      },
+      "topups_yesterday": {
+        "name": "Top-ups yesterday"
+      },
+      "topups_month": {
+        "name": "Top-ups this month"
+      },
+      "device_time": {
+        "name": "Device time"
+      },
+      "last_event": {
+        "name": "Last device message"
+      },
+      "topups_last_hour": {
+        "name": "Top-ups last hour"
+      },
+      "reservoir_level": {
+        "name": "Reservoir level"
+      },
+      "reservoir_volume": {
+        "name": "Reservoir volume"
+      },
+      "pump_runtime_total": {
+        "name": "Total pump runtime"
+      },
+      "calibration": {
+        "name": "Calibration",
+        "state": {
+          "idle": "Idle",
+          "running": "Pump running (10 s)",
+          "waiting": "Waiting for volume (ml)"
+        }
+      }
+    },
+    "binary_sensor": {
+      "fault": {
+        "name": "Reservoir empty / pump fault"
+      },
+      "topup_active": {
+        "name": "Top-up detected (water low)"
+      },
+      "guard": {
+        "name": "Excessive top-ups"
+      },
+      "reservoir_low": {
+        "name": "Reservoir low"
+      }
+    },
+    "button": {
+      "resume": {
+        "name": "Resume"
+      },
+      "sync_time": {
+        "name": "Sync time"
+      },
+      "reset_guard": {
+        "name": "Reset top-up guard"
+      },
+      "reservoir_refilled": {
+        "name": "Reservoir refilled"
+      },
+      "calibration_start": {
+        "name": "Start calibration (pump 10 s)"
+      },
+      "calibration_cancel": {
+        "name": "Cancel calibration"
+      }
+    },
+    "switch": {
+      "auto_topup": {
+        "name": "Automatic top-up"
+      },
+      "pump": {
+        "name": "Pump"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "timer": "Timer",
+          "traditional": "Float (traditional)"
+        }
+      }
+    },
+    "number": {
+      "water_time": {
+        "name": "Pump time per top-up"
+      },
+      "temperature_offset": {
+        "name": "Temperature offset"
+      },
+      "reservoir_capacity": {
+        "name": "Reservoir capacity"
+      },
+      "reservoir_content": {
+        "name": "Set reservoir content"
+      },
+      "flow_rate": {
+        "name": "Pump flow rate"
+      },
+      "reservoir_warn": {
+        "name": "Reservoir warning level"
+      }
+    }
+  },
+  "services": {
+    "start_calibration": {
+      "name": "Start calibration",
+      "description": "Runs the pump for exactly 10 s. Then enter the delivered volume with 'Finish calibration'.",
+      "fields": {
+        "serial": {
+          "name": "Serial",
+          "description": "Only needed with several devices"
+        }
+      }
+    },
+    "finish_calibration": {
+      "name": "Finish calibration",
+      "description": "Volume delivered during the 10 s calibration in ml.",
+      "fields": {
+        "ml": {
+          "name": "ml",
+          "description": "Measured volume"
+        },
+        "serial": {
+          "name": "Serial",
+          "description": "Only needed with several devices"
+        }
+      }
+    },
+    "set_reservoir": {
+      "name": "Set reservoir",
+      "description": "Set capacity, content or flow rate.",
+      "fields": {
+        "capacity_l": {
+          "name": "Capacity (L)",
+          "description": ""
+        },
+        "content_l": {
+          "name": "Content (L)",
+          "description": ""
+        },
+        "flow_ml_s": {
+          "name": "Flow rate (ml/s)",
+          "description": ""
+        },
+        "refill": {
+          "name": "Refilled",
+          "description": "Reservoir is full"
+        },
+        "serial": {
+          "name": "Serial",
+          "description": ""
+        }
+      }
+    },
+    "pump_run": {
+      "name": "Run pump",
+      "description": "Run the pump for x seconds.",
+      "fields": {
+        "seconds": {
+          "name": "Seconds",
+          "description": ""
+        },
+        "serial": {
+          "name": "Serial",
+          "description": ""
+        }
+      }
+    }
+  }
+}
